@@ -43,14 +43,30 @@ func (mc *MatrixClient) isBridge(ctx context.Context, room id.RoomID) bool {
 		return false
 	}
 	bridge := len(state[event.StateBridge]) > 0 || len(state[event.StateHalfShotBridge]) > 0
+	if create := stateEvent(state, event.StateCreate); create != nil && create.Content.AsCreate().Type == event.RoomTypeSpace {
+		bridge = true // a space holds no messages
+	}
+	others := 0
+	for user, evt := range state[event.StateMember] {
+		if m, _ := evt.Content.Raw["membership"].(string); user != string(mc.meta().UserID) && (m == string(event.MembershipJoin) || m == string(event.MembershipInvite)) {
+			others++
+		}
+	}
+	if stateEvent(state, event.StateTombstone) != nil || (others == 0 && stateEvent(state, event.StateRoomName) == nil) {
+		mc.idle.Store(room, true) // replaced by a newer room, or everyone left
+	}
 	mc.bridged.Store(room, bridge)
 	return bridge
 }
 
 func (mc *MatrixClient) onEvent(ctx context.Context, evt *event.Event) {
-	if !mc.wanted(ctx, evt) {
-		return
+	if mc.wanted(ctx, evt) {
+		mc.pass(ctx, evt)
 	}
+}
+
+// pass hands an event there to the bridge.
+func (mc *MatrixClient) pass(ctx context.Context, evt *event.Event) {
 	meta := simplevent.EventMeta{
 		PortalKey: portalKey(evt.RoomID, mc.UserLogin),
 		Sender:    mc.sender(evt.Sender),
@@ -68,7 +84,7 @@ func (mc *MatrixClient) onEvent(ctx context.Context, evt *event.Event) {
 			return
 		}
 		meta.Type, meta.CreatePortal = bridgev2.RemoteEventMessage, true
-		mc.ensureRoom(ctx, meta.PortalKey)
+		_ = mc.ensureRoom(ctx, meta.PortalKey)
 		mc.UserLogin.QueueRemoteEvent(&simplevent.Message[*event.Event]{
 			EventMeta: meta, ID: messageID(evt.ID), Data: evt, ConvertMessageFunc: mc.convertMessage,
 		})
@@ -185,7 +201,7 @@ func (mc *MatrixClient) cannotDecrypt(evt *event.Event, err error) {
 		return
 	}
 	zerolog.Ctx(ctx).Warn().Err(err).Stringer("event_id", evt.ID).Msg("Undecryptable message")
-	mc.ensureRoom(ctx, portalKey(evt.RoomID, mc.UserLogin))
+	_ = mc.ensureRoom(ctx, portalKey(evt.RoomID, mc.UserLogin))
 	mc.UserLogin.QueueRemoteEvent(&simplevent.Message[error]{
 		EventMeta: simplevent.EventMeta{
 			Type: bridgev2.RemoteEventMessage, PortalKey: portalKey(evt.RoomID, mc.UserLogin), CreatePortal: true,
@@ -294,12 +310,18 @@ func (mc *MatrixClient) copyIn(ctx context.Context, portal *bridgev2.Portal, int
 // ensureRoom makes a portal's room here before its first message, one after another from the sync.
 // Left to bridgev2, rooms of several portals are made at once, and Tuwunel gives two rooms the bot
 // creates in the same millisecond the same ID (room version 12 names a room by its create event).
-func (mc *MatrixClient) ensureRoom(ctx context.Context, key networkid.PortalKey) {
+func (mc *MatrixClient) ensureRoom(ctx context.Context, key networkid.PortalKey) error {
+	// A chat that is here already does not wait for the ones being made.
+	if portal, err := mc.Main.Bridge.GetExistingPortalByKey(ctx, key); err == nil && portal != nil && portal.MXID != "" {
+		return nil
+	}
 	mc.roomMu.Lock()
 	defer mc.roomMu.Unlock()
 	portal, err := mc.Main.Bridge.GetPortalByKey(ctx, key)
-	if err != nil || portal.MXID != "" || !mc.Main.Bridge.Config.PortalCreateFilter.ShouldAllow(mc.UserLogin.ID, key) {
-		return
+	if err != nil {
+		return err
+	} else if portal.MXID != "" || !mc.Main.Bridge.Config.PortalCreateFilter.ShouldAllow(mc.UserLogin.ID, key) {
+		return nil
 	}
 	info, err := mc.GetChatInfo(ctx, portal)
 	if err == nil {
@@ -308,4 +330,5 @@ func (mc *MatrixClient) ensureRoom(ctx context.Context, key networkid.PortalKey)
 	if err != nil {
 		zerolog.Ctx(ctx).Warn().Err(err).Str("portal", string(key.ID)).Msg("Failed to make a room; bridgev2 tries again with the message")
 	}
+	return err
 }

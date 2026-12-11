@@ -46,6 +46,11 @@ type MatrixClient struct {
 	logoutDone chan struct{} // closed once the other homeserver answered the logout or logoutWait passed (tests)
 	bridged    sync.Map      // room ID → true when the room there is itself a bridge (left out)
 	typing     sync.Map      // room ID → map[id.UserID]bool of who types there
+	idle       sync.Map      // room ID → true when the room there needs no chat until something happens in it
+	unread     sync.Map      // room ID → the number of unread messages there, as of its last sync
+	populating bool          // only the sync's handlers: populate was started
+	hold       chan struct{} // set by a sign-in before start: the sync waits until it closes (release)
+	released   sync.Once
 }
 
 var (
@@ -139,19 +144,38 @@ func (mc *MatrixClient) start(ctx context.Context) error {
 	for _, t := range []event.Type{event.EventMessage, event.EventSticker, event.EventReaction, event.EventRedaction} {
 		syncer.OnEventType(t, mc.onEvent)
 	}
-	syncer.OnEventType(event.StateMember, mc.onInvite)
 	syncer.OnEventType(event.EphemeralEventReceipt, mc.onReceipt)
 	syncer.OnEventType(event.EphemeralEventTyping, mc.onTyping)
 	syncer.OnSync(mc.onSync)
 	mc.client, mc.crypto, mc.db = client, helper, db
 	syncCtx, cancel := context.WithCancel(log.WithContext(mc.Main.Bridge.BackgroundCtx))
 	mc.cancel, mc.done, mc.ready = cancel, make(chan struct{}), true
-	go mc.syncLoop(syncCtx, client, mc.done)
+	go mc.syncLoop(syncCtx, client, mc.done, mc.hold)
 	return nil
 }
 
-func (mc *MatrixClient) syncLoop(ctx context.Context, client *mautrix.Client, done chan struct{}) {
+// recoveryWait is how long a sign-in may leave the recovery key unanswered before the chats come without it.
+const recoveryWait = 10 * time.Minute
+
+// release lets the sync of a sign-in begin.
+func (mc *MatrixClient) release() {
+	mc.released.Do(func() {
+		if mc.hold != nil {
+			close(mc.hold)
+		}
+	})
+}
+
+func (mc *MatrixClient) syncLoop(ctx context.Context, client *mautrix.Client, done, hold chan struct{}) {
 	defer close(done)
+	if hold != nil {
+		select {
+		case <-ctx.Done():
+			return
+		case <-hold:
+		case <-time.After(recoveryWait):
+		}
+	}
 	for ctx.Err() == nil {
 		err := client.SyncWithContext(ctx)
 		if ctx.Err() != nil {
@@ -187,9 +211,14 @@ func (s failSaying) OnFailedSync(res *mautrix.RespSync, err error) (time.Duratio
 
 func (mc *MatrixClient) onSync(ctx context.Context, resp *mautrix.RespSync, since string) bool {
 	mc.UserLogin.BridgeState.Send(status.BridgeState{StateEvent: status.StateConnected})
-	// After a gap (a restart, the server down) a room with more new events than one sync carries says so.
-	// The very first sync of a device (no since) is limited by nature and has nothing to miss.
-	if since != "" {
+	mc.onInvites(ctx, resp.Rooms.Invite)
+	mc.endInvites(ctx, resp.Rooms.Leave)
+	// After a gap (a restart, the server down) a room with more new events than one sync carries is read from its
+	// history; with backfill off it says so. The very first sync of a device (no since) is limited by nature and
+	// has nothing to miss.
+	if mc.backfills() {
+		mc.catchUp(ctx, resp, since)
+	} else if since != "" {
 		for room, data := range resp.Rooms.Join {
 			if data.Timeline.Limited {
 				mc.notice(ctx, room, "Some messages of this chat did not come across while the bridge was away; another Matrix app shows them.")
@@ -391,12 +420,16 @@ func (mc *MatrixClient) sender(user id.UserID) bridgev2.EventSender {
 
 // notice writes a note of the bridge into a room's portal, when there is one.
 func (mc *MatrixClient) notice(ctx context.Context, room id.RoomID, text string) {
+	mc.say(ctx, room, event.MsgNotice, text)
+}
+
+func (mc *MatrixClient) say(ctx context.Context, room id.RoomID, kind event.MessageType, text string) {
 	portal, err := mc.Main.Bridge.GetExistingPortalByKey(ctx, portalKey(room, mc.UserLogin))
 	if err != nil || portal == nil || portal.MXID == "" {
 		return
 	}
 	_, err = mc.Main.Bridge.Bot.SendMessage(ctx, portal.MXID, event.EventMessage, &event.Content{
-		Parsed: &event.MessageEventContent{MsgType: event.MsgNotice, Body: text},
+		Parsed: &event.MessageEventContent{MsgType: kind, Body: text},
 	}, nil)
 	if err != nil {
 		zerolog.Ctx(ctx).Warn().Err(err).Msg("Failed to send a notice")

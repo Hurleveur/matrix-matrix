@@ -73,7 +73,7 @@ func (mc *MatrixClient) GetChatInfo(ctx context.Context, portal *bridgev2.Portal
 			EventSender: mc.sender(otherIDs[i]), Membership: content.Membership, UserInfo: info,
 		})
 	}
-	info := &bridgev2.ChatInfo{Members: members}
+	info := &bridgev2.ChatInfo{Members: members, CanBackfill: mc.backfills(), MessageRequest: ptr.Ptr(false)}
 	name := stateString(state, event.StateRoomName, func(c *event.Content) string { return c.AsRoomName().Name })
 	if len(others) == 1 && name == "" {
 		info.Type = ptr.Ptr(database.RoomTypeDM)

@@ -25,6 +25,7 @@ const (
 	LoginFlowToken    = "token"
 	stepPassword      = "io.github.gooder24.matrix.login.password"
 	stepToken         = "io.github.gooder24.matrix.login.token"
+	stepRecovery      = "io.github.gooder24.matrix.login.recovery_key"
 	stepDone          = "io.github.gooder24.matrix.login.complete"
 )
 
@@ -51,6 +52,8 @@ type MatrixLogin struct {
 	Main *MatrixConnector
 	User *bridgev2.User
 	flow string
+
+	signedIn *bridgev2.UserLogin // once set, the recovery key is what is left to answer
 }
 
 var _ bridgev2.LoginProcessUserInput = (*MatrixLogin)(nil)
@@ -79,9 +82,54 @@ func (ml *MatrixLogin) Start(ctx context.Context) (*bridgev2.LoginStep, error) {
 	return step, nil
 }
 
-func (ml *MatrixLogin) Cancel() {}
+// Cancel at the recovery key keeps the login: the account is signed in, only not verified.
+func (ml *MatrixLogin) Cancel() {
+	if ml.signedIn != nil {
+		ml.signedIn.Client.(*MatrixClient).release()
+	}
+}
+
+// askRecoveryKey is the step after signing in. Until it is answered no chat comes, so the history that comes then
+// can be read.
+func (ml *MatrixLogin) askRecoveryKey(instructions string) *bridgev2.LoginStep {
+	return &bridgev2.LoginStep{Type: bridgev2.LoginStepTypeUserInput, StepID: stepRecovery, Instructions: instructions,
+		UserInputParams: &bridgev2.LoginUserInputParams{Fields: []bridgev2.LoginInputDataField{{
+			Type: bridgev2.LoginInputFieldTypeToken, ID: "recovery_key", Name: "Recovery key", Optional: true,
+			Description: "The recovery key (or security phrase) of this Matrix account. It is used once and not kept",
+		}}}}
+}
+
+func (ml *MatrixLogin) submitRecoveryKey(ctx context.Context, given string) (*bridgev2.LoginStep, error) {
+	client := ml.signedIn.Client.(*MatrixClient)
+	given = cleanRecoveryKey(given)
+	if given == "" {
+		client.release()
+		return ml.done("The bridge's device is not verified, and encrypted messages from before now stay unreadable. To give the recovery key later, sign out and in again."), nil
+	}
+	verified, err := client.verify(ctx, given)
+	if !verified {
+		return ml.askRecoveryKey("Not verified: " + err.Error() + ". Try again, or skip it."), nil
+	}
+	client.release()
+	if err != nil {
+		return ml.done("The bridge's device is verified, but " + err.Error() + "."), nil
+	}
+	return ml.done("The bridge's device is verified."), nil
+}
+
+func (ml *MatrixLogin) done(more string) *bridgev2.LoginStep {
+	return &bridgev2.LoginStep{
+		Type:           bridgev2.LoginStepTypeComplete,
+		StepID:         stepDone,
+		Instructions:   strings.TrimSpace("Signed in as " + string(ml.signedIn.Metadata.(*UserLoginMetadata).UserID) + ". " + more),
+		CompleteParams: &bridgev2.LoginCompleteParams{UserLoginID: ml.signedIn.ID, UserLogin: ml.signedIn},
+	}
+}
 
 func (ml *MatrixLogin) SubmitUserInput(ctx context.Context, input map[string]string) (*bridgev2.LoginStep, error) {
+	if ml.signedIn != nil {
+		return ml.submitRecoveryKey(ctx, input["recovery_key"])
+	}
 	given, username := strings.TrimSpace(input["homeserver"]), strings.TrimSpace(input["username"])
 	if given == "" && strings.Contains(username, ":") {
 		given = username[strings.Index(username, ":")+1:]
@@ -223,6 +271,7 @@ func (ml *MatrixLogin) complete(ctx context.Context, meta *UserLoginMetadata) (*
 	if replacing {
 		starting = cleanup // the earlier device is gone: only a sign-out stops the new one now
 	}
+	client.hold = make(chan struct{})
 	if err = client.start(client.stoppable(starting)); err != nil && replacing && !client.signedOut() {
 		// The new login is saved and the earlier one is gone: it keeps trying (the bridge stopping, the homeserver
 		// away), like after a restart, rather than leave the account without a login.
@@ -234,12 +283,15 @@ func (ml *MatrixLogin) complete(ctx context.Context, meta *UserLoginMetadata) (*
 		ul.Delete(cleanup, status.BridgeState{StateEvent: status.StateLoggedOut, Reason: "START_FAILED"}, bridgev2.DeleteOpts{LogoutRemote: false})
 		return nil, loginError("START_FAILED", "Signed in, but encryption could not start: "+err.Error())
 	}
-	return &bridgev2.LoginStep{
-		Type:           bridgev2.LoginStepTypeComplete,
-		StepID:         stepDone,
-		Instructions:   "Signed in as " + string(meta.UserID),
-		CompleteParams: &bridgev2.LoginCompleteParams{UserLoginID: ul.ID, UserLogin: ul},
-	}, nil
+	ml.signedIn = ul
+	if has, err := client.hasRecoveryKey(ctx); has {
+		return ml.askRecoveryKey("Signed in. Give the account's recovery key to verify the bridge's device and read older encrypted messages."), nil
+	} else if err != nil {
+		client.release()
+		return ml.done("Whether the account has a recovery key could not be read, so the bridge's device is not verified."), nil
+	}
+	client.release()
+	return ml.done(""), nil
 }
 
 // abandon ends the device a sign-in made there when the sign-in is not kept here. A session the user gave

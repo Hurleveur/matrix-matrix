@@ -36,7 +36,7 @@ func (mc *MatrixClient) GetCapabilities(_ context.Context, _ *bridgev2.Portal) *
 		formatting[f] = event.CapLevelFullySupported
 	}
 	return &event.RoomFeatures{
-		ID:         "io.github.gooder24.matrix.capabilities.2026_11_25",
+		ID:         "io.github.gooder24.matrix.capabilities.2026_12_11",
 		Formatting: formatting,
 		File: event.FileFeatureMap{
 			event.MsgImage:      fileCaps(size),
@@ -52,5 +52,7 @@ func (mc *MatrixClient) GetCapabilities(_ context.Context, _ *bridgev2.Portal) *
 		Reaction:            event.CapLevelFullySupported,
 		ReadReceipts:        true,
 		TypingNotifications: true,
+		// The bridge accepts with the first message itself: "fully supported" would mean the other side does it.
+		MessageRequest: &event.MessageRequestFeatures{AcceptWithMessage: event.CapLevelPartialSupport, AcceptWithButton: event.CapLevelFullySupported},
 	}
 }

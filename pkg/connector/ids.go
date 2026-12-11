@@ -17,8 +17,10 @@ type UserLoginMetadata struct {
 	// OwnDevice: the bridge made the device and ends it on sign-out; a token's own session is left alone.
 	OwnDevice bool   `json:"own_device"`
 	PickleKey string `json:"pickle_key"`
-	// Since is when the account was signed in (ms); nothing older is bridged.
+	// Since is when the account was signed in (ms); older messages come only as history.
 	Since int64 `json:"since"`
+	// Populated: every chat the account was in at sign-in has its room here.
+	Populated bool `json:"populated,omitempty"`
 }
 
 // ReactionMetadata keeps the reaction's event ID there, which is what a redaction names.

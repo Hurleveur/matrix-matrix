@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -222,6 +223,8 @@ func mustJSON(v any) string {
 	b, _ := json.Marshal(v)
 	return string(b)
 }
+
+func b64(b []byte) string { return base64.RawStdEncoding.EncodeToString(b) }
 
 func ptrTo[T any](v T) *T { return &v }
 

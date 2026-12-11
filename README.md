@@ -4,7 +4,10 @@ A puppeting bridge from your Matrix homeserver to your account on another Matrix
 beeper.com or any other), built on [mautrix-go](https://github.com/mautrix/go)'s bridgev2 framework. Your chats
 there show up as rooms here, with the people in them as ghosts, so one client on your own server reaches both.
 
-It is not part of the mautrix project. Issues go to this repository.
+It is not part of the mautrix project. This is a fork of
+[Gooder24/matrix-matrix](https://github.com/Gooder24/matrix-matrix), which wrote the bridge. The fork adds device
+verification with the recovery key, history, invitations, leaving chats, and ready-made binaries. Issues about those
+go to this repository.
 
 **Status:** early. Everything in [ROADMAP.md](ROADMAP.md) that is ticked is covered by an end-to-end test against
 two throwaway [Tuwunel](https://github.com/matrix-construct/tuwunel) homeservers; it has not yet run against
@@ -26,12 +29,21 @@ want the account there to stay the one that is in the rooms.
   implementation, without libolm. Keys and sync state live in one SQLite file per login in `crypto_dir`.
   Signing out ends the device there and deletes the file. Never restore an old one from a backup: sign out and
   in again instead, or encryption with the other people's devices breaks.
-* **Rooms:** every joined room there becomes a room here, created when something happens in it. A room without
-  a name and with one other person is a DM. Invitations there are not accepted, except on a homeserver of
-  `accept_invites_on`, and rooms that are themselves
-  bridges there (`m.bridge`, `uk.half-shot.bridge`) are left out, or everything would arrive twice.
-* **History:** only what comes after signing in. When the bridge was away long enough that a room has more new
-  events than one sync carries, the room gets a notice that some messages did not come across.
+* **Verification:** when the account has a recovery key, the sign-in asks for it as a second step. The bridge uses
+  it once, to sign its own device with the account's keys and to fetch the keys of older messages from the key
+  backup, and does not keep it. The step can be skipped: other people's apps may then warn about an unverified
+  device, and encrypted messages from before the sign-in stay unreadable. To give the key later, sign out and in again.
+* **Rooms:** with backfill on, every joined room there becomes a room here at sign-in, the most recent first. With
+  backfill off, a room is created when something happens in it. A room without a name and with one other person is a
+  DM. Spaces, rooms replaced by a newer one, and rooms that are themselves bridges there (`m.bridge`,
+  `uk.half-shot.bridge`) are left out; the last would arrive twice.
+* **Invitations:** an invitation there becomes a room here in which the bridge says who invites. Writing in it
+  accepts the invitation, and leaving it declines. On a homeserver of `accept_invites_on` the account joins by itself.
+* **Leaving:** with `bridge.bridge_matrix_leave: true`, leaving a room here leaves the chat there too. Signing out
+  never does.
+* **History:** with backfill on, a new room starts with its last messages (`max_initial_messages`), and what was
+  missed while the bridge was away is filled in (`max_catchup_messages`). A gap longer than that, or any gap with
+  backfill off, leaves a notice that some messages did not come across. Older history is not loaded on scrolling.
 * **Sending:** encrypted rooms get encrypted messages, reactions and files (with fresh keys), always. Mentions of ghosts turn
   into the people they stand for; other people of your own server are written as their name alone, so nothing
   there names your server. Editing a file's caption edits the copy there. A message that cannot go (a file over
@@ -55,7 +67,10 @@ libolm (deprecated upstream). What a client sees differs in a few places:
 
 ## Setup
 
-You need Go 1.26 or newer and a Matrix homeserver that supports application services.
+Each [release](https://github.com/Hurleveur/matrix-matrix/releases) has static Linux binaries for amd64 and arm64
+with their SHA-256 sums; with one of those, skip the build.
+
+To build it, you need Go 1.26 or newer and a Matrix homeserver that supports application services.
 
 ```sh
 go build -o matrix-matrix ./cmd/matrix-matrix
@@ -67,7 +82,8 @@ $EDITOR config.yaml                # homeserver, database, permissions; the netw
 
 In `config.yaml`, set `matrix.message_status_events: true` so that a message that could not go says so in
 your client, and `bridge.cleanup_on_logout` (`enabled: true`, `delete` for each kind) so that signing out also
-deletes the rooms here; bridgev2's defaults leave both off.
+deletes the rooms here; bridgev2's defaults leave both off. Set `backfill.enabled: true` for history and
+`bridge.bridge_matrix_leave: true` so that leaving a room leaves the chat there.
 
 Then send `login` to the bridge bot and follow its instructions, or use the bridgev2 provisioning API
 (`/_matrix/provision/v3/login/start/password`). Turn on double puppeting so that your own messages from other apps
@@ -100,7 +116,7 @@ TUWUNEL=/path/to/tuwunel go test ./tests/e2e -v     # two throwaway homeservers,
 
 The end-to-end test signs an account on one homeserver in through the bridge on the other and checks every
 ticked item of the roadmap both ways, with a friend there who uses a real encrypting client. It does not cover
-matrix.org's or Beeper's own quirks, rate limits, or a sync gap longer than one sync's worth of events.
+matrix.org's or Beeper's own quirks, or rate limits.
 
 ## License
 

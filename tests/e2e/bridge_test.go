@@ -28,6 +28,7 @@ import (
 	_ "github.com/mattn/go-sqlite3"
 	"go.mau.fi/util/dbutil"
 	"maunium.net/go/mautrix"
+	"maunium.net/go/mautrix/crypto"
 	"maunium.net/go/mautrix/crypto/cryptohelper"
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
@@ -215,6 +216,7 @@ namespaces:
 %s
 bridge:
     personal_filtering_spaces: false
+    bridge_matrix_leave: true
     permissions:
         "%s": admin
         "@carl:%s": user
@@ -344,6 +346,7 @@ func (e *env) state() (loginID, state string) {
 type friend struct {
 	t      *testing.T
 	client *mautrix.Client
+	mach   *crypto.OlmMachine
 	mu     sync.Mutex
 	events []*event.Event
 	ephem  []*event.Event
@@ -352,6 +355,11 @@ type friend struct {
 func newFriend(t *testing.T, dir, hsURL, name, regToken string) *friend {
 	reg := &mx{t: t, base: hsURL}
 	reg.register(name, regToken)
+	return newDevice(t, dir, hsURL, name)
+}
+
+// newDevice signs an account that exists in on a device with encryption.
+func newDevice(t *testing.T, dir, hsURL, name string) *friend {
 	ctx := context.Background()
 	client, err := mautrix.NewClient(hsURL, "", "")
 	must(t, err)
@@ -367,7 +375,7 @@ func newFriend(t *testing.T, dir, hsURL, name, regToken string) *friend {
 	must(t, err)
 	must(t, helper.Init(ctx))
 	client.Crypto = helper
-	f := &friend{t: t, client: client}
+	f := &friend{t: t, client: client, mach: helper.Machine()}
 	syncer := client.Syncer.(*mautrix.DefaultSyncer)
 	keep := func(_ context.Context, evt *event.Event) {
 		f.mu.Lock()

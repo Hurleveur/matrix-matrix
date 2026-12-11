@@ -31,9 +31,9 @@ var (
 
 var m = mxmain.BridgeMain{
 	Name:        "matrix-matrix",
-	URL:         "https://github.com/Gooder24/matrix-matrix",
+	URL:         "https://github.com/Hurleveur/matrix-matrix", // the source of this build, as the AGPL asks
 	Description: "A bridge to a Matrix account on another homeserver.",
-	Version:     "0.1.0",
+	Version:     "0.2.0",
 	Connector:   &connector.MatrixConnector{},
 }
 

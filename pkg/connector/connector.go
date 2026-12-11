@@ -60,7 +60,7 @@ func (mc *MatrixConnector) GetDBMetaTypes() database.MetaTypes {
 	}
 }
 
-func (mc *MatrixConnector) GetBridgeInfoVersion() (info, caps int) { return 1, 1 }
+func (mc *MatrixConnector) GetBridgeInfoVersion() (info, caps int) { return 1, 2 }
 
 func (mc *MatrixConnector) LoadUserLogin(ctx context.Context, login *bridgev2.UserLogin) error {
 	login.Client = newClient(mc, login)

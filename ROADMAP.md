@@ -12,7 +12,8 @@
   * [x] Typing notifications
   * [x] Read receipts
   * [ ] Room metadata changes
-  * [ ] Membership actions (invite, kick, leave)
+  * [x] Leaving a chat (with `bridge_matrix_leave`)
+  * [ ] Inviting and kicking others
 * Matrix (there) → Matrix (here)
   * [x] Message content, encrypted or not
     * [x] Plain text
@@ -28,7 +29,8 @@
   * [x] Your own messages from other apps, as you (with double puppeting)
   * [x] A notice for a message whose key never arrived
   * [x] A notice when messages were missed while the bridge was away
-  * [ ] Backfill (only what comes after signing in is bridged)
+  * [x] Backfill: the last messages of every chat at sign-in, and gaps while the bridge was away
+  * [ ] Older history on scrolling
   * [ ] Room metadata changes after the room was made
   * [ ] Presence
 * Misc
@@ -37,5 +39,6 @@
   * [x] New DMs by Matrix ID (`create_dm`), reusing one the account already has
   * [x] Joining a room by `#alias:server` or room ID (`POST /v3/join`)
   * [x] Rooms that are themselves bridges there are left out
-  * [x] Accepting invitations there, on the homeservers of `accept_invites_on` only
-  * [ ] Cross-signing and key backup (the bridge's device is not verified)
+  * [x] Accepting invitations there, on the homeservers of `accept_invites_on` by itself
+  * [x] Invitations elsewhere shown as a chat: writing accepts, leaving declines
+  * [x] Cross-signing and key backup, with the recovery key given at sign-in
