@@ -1,0 +1,55 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+env:
+  GOTOOLCHAIN: local
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - {arch: amd64, runner: ubuntu-24.04}
+          - {arch: arm64, runner: ubuntu-24.04-arm}
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.27"
+          cache: false
+      - run: go vet ./... && go test ./...
+      # SQLite is C, so each binary is built on its own architecture and linked statically.
+      - name: Build
+        run: |
+          go build -trimpath -tags netgo,osusergo,sqlite_omit_load_extension \
+            -ldflags "-s -w -linkmode external -extldflags -static -X main.Tag=$GITHUB_REF_NAME -X main.Commit=$GITHUB_SHA -X main.BuildTime=$(git show -s --format=%cI HEAD)" \
+            -o matrix-matrix-${{ matrix.arch }} ./cmd/matrix-matrix
+          file matrix-matrix-${{ matrix.arch }} | grep -q "statically linked"
+          ./matrix-matrix-${{ matrix.arch }} --version
+      - uses: actions/upload-artifact@v7
+        with:
+          name: matrix-matrix-${{ matrix.arch }}
+          path: matrix-matrix-${{ matrix.arch }}
+          if-no-files-found: error
+
+  release:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - run: cd dist && sha256sum matrix-matrix-* > sha256sums.txt && cat sha256sums.txt
+      - run: gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --generate-notes
