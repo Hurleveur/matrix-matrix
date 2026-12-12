@@ -6,6 +6,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"maunium.net/go/mautrix"
 	"maunium.net/go/mautrix/event"
@@ -90,4 +91,46 @@ func TestInvites(t *testing.T) {
 			t.Error("the account joined a room although its server is not on the list")
 		}
 	})
+}
+
+// Elsewhere an invitation becomes a chat that says who invites; past invites_per_hour within an hour the rest are
+// not shown, and one note in the bridge's chat says so.
+func TestInvitesPastTheLimit(t *testing.T) {
+	e := setupWith(t, func(string) string { return "    invites_per_hour: 2" })
+	bea, ctx := e.bea, context.Background()
+	alexThere := id.UserID("@alex:" + remote)
+	if _, done, err := e.login(); err != nil || done.Type != "complete" {
+		t.Fatalf("login: %v %+v", err, done)
+	}
+	if !until(wait, func() bool { _, s := e.state(); return s == "CONNECTED" }) {
+		t.Fatal("not connected")
+	}
+	names := []string{"first party", "second party", "third party", "fourth party"}
+	for _, name := range names {
+		_, err := bea.client.CreateRoom(ctx, &mautrix.ReqCreateRoom{Preset: "private_chat", Name: name, Invite: []id.UserID{alexThere}})
+		must(t, err)
+	}
+	said := func(text string) int {
+		e.c.mu.Lock()
+		defer e.c.mu.Unlock()
+		n := 0
+		for _, evts := range e.c.events {
+			n += countWhere(evts, isBody(text))
+		}
+		return n
+	}
+	shown := func() int {
+		n := 0
+		for _, name := range names {
+			n += said("to “" + name + "”. Write here to accept")
+		}
+		return n
+	}
+	if !until(wait, func() bool { return said("invitations came for") == 1 && shown() == 2 }) {
+		t.Fatalf("%d invitations shown, %d notes about the rest; want 2 and 1", shown(), said("invitations came for"))
+	}
+	// Nothing past the limit shows later either.
+	if until(3*time.Second, func() bool { return shown() != 2 || said("invitations came for") != 1 }) {
+		t.Errorf("%d invitations shown, %d notes about the rest; want 2 and 1", shown(), said("invitations came for"))
+	}
 }

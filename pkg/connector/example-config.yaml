@@ -11,3 +11,6 @@ members_at_once: 20
 # invitation. Only for a server that itself lets in only the people you chose (a federation allowlist, as Weft
 # Priamo's); elsewhere an invitation is shown as a chat, and only writing in it accepts.
 accept_invites_on: []
+# Elsewhere, at most this many invitations become chats within an hour; past it, one note in the bridge's chat
+# says the rest are not shown (another Matrix app lists them). 0 shows none.
+invites_per_hour: 10

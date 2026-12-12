@@ -16,6 +16,8 @@ type Config struct {
 	MembersAtOnce int    `yaml:"members_at_once"`
 	// AcceptInvitesOn: homeservers (as signed in to) where the account takes every invitation.
 	AcceptInvitesOn []string `yaml:"accept_invites_on"`
+	// InvitesPerHour: elsewhere, at most this many invitations become chats within an hour.
+	InvitesPerHour int `yaml:"invites_per_hour"`
 }
 
 func upgradeConfig(helper up.Helper) {
@@ -24,6 +26,7 @@ func upgradeConfig(helper up.Helper) {
 	helper.Copy(up.Int, "max_file_size")
 	helper.Copy(up.Int, "members_at_once")
 	helper.Copy(up.List, "accept_invites_on")
+	helper.Copy(up.Int, "invites_per_hour")
 }
 
 func (mc *MatrixConnector) GetConfig() (string, any, up.Upgrader) {

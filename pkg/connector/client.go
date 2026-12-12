@@ -48,6 +48,7 @@ type MatrixClient struct {
 	typing     sync.Map      // room ID → map[id.UserID]bool of who types there
 	idle       sync.Map      // room ID → true when the room there needs no chat until something happens in it
 	unread     sync.Map      // room ID → the number of unread messages there, as of its last sync
+	invites    inviteGate    // how many invitations became chats in the last hour
 	populating bool          // only the sync's handlers: populate was started
 	hold       chan struct{} // set by a sign-in before start: the sync waits until it closes (release)
 	released   sync.Once

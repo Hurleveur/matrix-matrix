@@ -39,6 +39,8 @@ want the account there to stay the one that is in the rooms.
   `uk.half-shot.bridge`) are left out; the last would arrive twice.
 * **Invitations:** an invitation there becomes a room here in which the bridge says who invites. Writing in it
   accepts the invitation, and leaving it declines. On a homeserver of `accept_invites_on` the account joins by itself.
+  At most `invites_per_hour` invitations become rooms within an hour; past it, one note in the bridge's chat says the
+  rest are not shown, and another Matrix app lists them.
 * **Leaving:** with `bridge.bridge_matrix_leave: true`, leaving a room here leaves the chat there too. Signing out
   never does.
 * **History:** with backfill on, a new room starts with its last messages (`max_initial_messages`), and what was
@@ -98,6 +100,7 @@ come from your Matrix account rather than from a ghost.
 | `max_file_size` | `26214400` | Files larger than this do not cross, in either direction. |
 | `members_at_once` | `20` | Rooms with up to this many people get all their members at once. |
 | `accept_invites_on` | `[]` | Homeservers, as signed in to, where the account accepts every invitation. Only for a server that itself admits only the people you chose (a federation allowlist, like [Weft Priamo](https://github.com/Gooder24/weft/tree/main/docs/navrhy/2026-11-priamo)). |
+| `invites_per_hour` | `10` | Elsewhere, at most this many invitations become rooms within an hour, so a stranger sending many fills neither the chat list nor the notifications. `0` shows none. |
 
 ## Measurements
 

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/rs/zerolog"
@@ -32,11 +33,16 @@ func (mc *MatrixClient) acceptsInvites() bool {
 // onInvites: on a homeserver of accept_invites_on an invitation is taken, and the room comes across like every
 // other. Elsewhere it becomes a chat here that says who invites; the account joins when the user writes there.
 func (mc *MatrixClient) onInvites(ctx context.Context, rooms map[id.RoomID]*mautrix.SyncInvitedRoom) {
-	for room, data := range rooms {
-		if !mc.acceptsInvites() {
-			go mc.showInvite(ctx, room, data.State.Events)
-			continue
-		}
+	if !mc.acceptsInvites() {
+		// One goroutine for the whole sync, not one per invitation: a stranger can send thousands at once.
+		go func() {
+			for room, data := range rooms {
+				mc.showInvite(ctx, room, data.State.Events)
+			}
+		}()
+		return
+	}
+	for room := range rooms {
 		client, err := mc.remote()
 		if err != nil {
 			return
@@ -100,8 +106,12 @@ func (mc *MatrixClient) showInvite(ctx context.Context, room id.RoomID, state []
 
 	mc.roomMu.Lock()
 	portal, err := mc.Main.Bridge.GetPortalByKey(ctx, portalKey(room, mc.UserLogin))
+	created, note := false, false
 	if err == nil && portal.MXID == "" {
-		err = portal.CreateMatrixRoom(ctx, mc.UserLogin, info)
+		var show bool
+		if show, note = mc.invites.allow(time.Now(), mc.Main.Config.InvitesPerHour); show {
+			err, created = portal.CreateMatrixRoom(ctx, mc.UserLogin, info), true
+		}
 	} else if err == nil {
 		portal.UpdateInfo(ctx, info, mc.UserLogin, nil, time.Time{})
 	}
@@ -110,8 +120,64 @@ func (mc *MatrixClient) showInvite(ctx context.Context, room id.RoomID, state []
 		log.Warn().Err(err).Msg("Failed to show an invitation")
 		return
 	}
-	// A text and not a notice: servers notify nobody of a notice.
-	mc.say(ctx, room, event.MsgText, fmt.Sprintf("%s invites %s to %s. Write here to accept; leave this room to decline.", from, me, what))
+	if note {
+		mc.tooManyInvites(ctx)
+	}
+	// Said once, when the chat is made: an invitation read again (a sync repeated after a crash) says nothing twice.
+	if created {
+		// A text and not a notice: servers notify nobody of a notice.
+		mc.say(ctx, room, event.MsgText, fmt.Sprintf("%s invites %s to %s. Write here to accept; leave this room to decline.", from, me, what))
+	}
+}
+
+// inviteGate lets at most perHour invitations become chats within any hour, so a stranger sending many fills
+// neither the chat list nor the notifications.
+type inviteGate struct {
+	mu    sync.Mutex
+	shown []time.Time // when each invitation of the last hour became a chat
+	noted time.Time   // when the note about the rest was last sent
+}
+
+// allow says whether an invitation arriving at now becomes a chat, and whether the note about those that do not is
+// due: at most once an hour.
+func (g *inviteGate) allow(now time.Time, perHour int) (show, note bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	hourAgo := now.Add(-time.Hour)
+	kept := g.shown[:0]
+	for _, at := range g.shown {
+		if at.After(hourAgo) {
+			kept = append(kept, at)
+		}
+	}
+	g.shown = kept
+	if len(g.shown) < perHour {
+		g.shown = append(g.shown, now)
+		return true, false
+	}
+	if g.noted.After(hourAgo) {
+		return false, false
+	}
+	g.noted = now
+	return false, true
+}
+
+// tooManyInvites tells the user, in the bridge's chat, that invitations past the hour's limit are not shown.
+func (mc *MatrixClient) tooManyInvites(ctx context.Context) {
+	log := zerolog.Ctx(ctx)
+	room, err := mc.UserLogin.User.GetManagementRoom(ctx)
+	if err != nil {
+		log.Warn().Err(err).Msg("Failed to find the bridge's chat")
+		return
+	}
+	text := fmt.Sprintf("More than %d invitations came for %s within an hour, so the rest are not shown here, now or later. "+
+		"Another Matrix app lists them. This note comes at most once an hour.", mc.Main.Config.InvitesPerHour, mc.meta().UserID)
+	_, err = mc.Main.Bridge.Bot.SendMessage(ctx, room, event.EventMessage, &event.Content{
+		Parsed: &event.MessageEventContent{MsgType: event.MsgText, Body: text},
+	}, nil)
+	if err != nil {
+		log.Warn().Err(err).Msg("Failed to say that invitations are not shown")
+	}
 }
 
 // endInvites takes away the chats of invitations that were declined in another app or taken back.
