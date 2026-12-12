@@ -119,6 +119,9 @@ type env struct {
 	there     *mx // the same person's account there, without encryption, for what a second app would do
 	bea       *friend
 	remoteURL string
+	localURL  string
+	regToken  string // registration here, for a second user of the bridge
+	remoteTok string // registration there
 	prov      string
 	provAuth  string
 	bin       string
@@ -220,6 +223,7 @@ bridge:
     permissions:
         "%s": admin
         "@carl:%s": user
+        "@bot_axela:%s": user
     cleanup_on_logout:
         enabled: true
         manual:
@@ -255,10 +259,10 @@ logging:
     writers:
     - type: stdout
       format: pretty
-`, filepath.Join(dir, "crypto"), more, c.userID, server, filepath.Join(dir, "bridge.db"), localURL, server, brPort, brPort, asToken, hsToken,
+`, filepath.Join(dir, "crypto"), more, c.userID, server, server, filepath.Join(dir, "bridge.db"), localURL, server, brPort, brPort, asToken, hsToken,
 		server, asToken, provSecret)
 	must(t, os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(config), 0o600))
-	e := &env{t: t, dir: dir, c: c, there: there, bea: bea, remoteURL: remoteURL, bin: bin, config: filepath.Join(dir, "config.yaml"),
+	e := &env{t: t, dir: dir, c: c, there: there, bea: bea, remoteURL: remoteURL, localURL: localURL, regToken: regToken, remoteTok: remoteToken, bin: bin, config: filepath.Join(dir, "config.yaml"),
 		prov: fmt.Sprintf("http://127.0.0.1:%d/_matrix/provision", brPort), provAuth: provSecret}
 	e.startBridge()
 	t.Cleanup(func() {
