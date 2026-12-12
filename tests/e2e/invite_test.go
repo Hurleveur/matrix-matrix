@@ -99,6 +99,7 @@ func TestInvitesPastTheLimit(t *testing.T) {
 	e := setupWith(t, func(string) string { return "    invites_per_hour: 2" })
 	bea, ctx := e.bea, context.Background()
 	alexThere := id.UserID("@alex:" + remote)
+	e.there.noJoin.Store(true) // the second app must not take the invitations before the bridge sees them
 	if _, done, err := e.login(); err != nil || done.Type != "complete" {
 		t.Fatalf("login: %v %+v", err, done)
 	}
