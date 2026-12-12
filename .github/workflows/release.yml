@@ -31,7 +31,8 @@ jobs:
             -ldflags "-s -w -linkmode external -extldflags -static -X main.Tag=$GITHUB_REF_NAME -X main.Commit=$GITHUB_SHA -X main.BuildTime=$(git show -s --format=%cI HEAD)" \
             -o matrix-matrix-${{ matrix.arch }} ./cmd/matrix-matrix
           file matrix-matrix-${{ matrix.arch }} | grep -q "statically linked"
-          ./matrix-matrix-${{ matrix.arch }} --version
+          # A tag that does not match Version in cmd/matrix-matrix/main.go builds as "+dev": refuse it.
+          ./matrix-matrix-${{ matrix.arch }} --version | grep "^matrix-matrix $GITHUB_REF_NAME "
       - uses: actions/upload-artifact@v7
         with:
           name: matrix-matrix-${{ matrix.arch }}
