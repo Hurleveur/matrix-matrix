@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"go.mau.fi/util/l10n"
 	"maunium.net/go/mautrix"
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/database"
@@ -31,12 +32,12 @@ const (
 
 func (mc *MatrixConnector) GetLoginFlows() []bridgev2.LoginFlow {
 	return []bridgev2.LoginFlow{{
-		Name:        "Password",
-		Description: "Sign in with your homeserver, username and password; the bridge adds its own device",
+		Name:        l10n.Unlocalized("Password"),
+		Description: l10n.Unlocalized("Sign in with your homeserver, username and password; the bridge adds its own device"),
 		ID:          LoginFlowPassword,
 	}, {
-		Name:        "Access token",
-		Description: "For accounts without a password (like Beeper): the bridge uses the token to make its own device",
+		Name:        l10n.Unlocalized("Access token"),
+		Description: l10n.Unlocalized("For accounts without a password (like Beeper): the bridge uses the token to make its own device"),
 		ID:          LoginFlowToken,
 	}}
 }
@@ -64,19 +65,19 @@ func loginError(code, message string) error {
 
 func (ml *MatrixLogin) Start(ctx context.Context) (*bridgev2.LoginStep, error) {
 	fields := []bridgev2.LoginInputDataField{{
-		Type: bridgev2.LoginInputFieldTypeURL, ID: "homeserver", Name: "Homeserver",
-		Description: "matrix.org or your server's address; empty takes it from the user ID", Optional: true,
+		Type: bridgev2.LoginInputFieldTypeURL, ID: "homeserver", Name: l10n.Unlocalized("Homeserver"),
+		Description: l10n.Unlocalized("matrix.org or your server's address; empty takes it from the user ID"), Optional: true,
 	}}
 	step := &bridgev2.LoginStep{Type: bridgev2.LoginStepTypeUserInput, StepID: stepPassword,
-		Instructions: "Sign in to your Matrix account. The bridge adds its own device with its own encryption keys."}
+		Instructions: l10n.Unlocalized("Sign in to your Matrix account. The bridge adds its own device with its own encryption keys.")}
 	if ml.flow == LoginFlowPassword {
 		fields = append(fields,
-			bridgev2.LoginInputDataField{Type: bridgev2.LoginInputFieldTypeUsername, ID: "username", Name: "Username", Description: "@you:example.org, or the name alone"},
-			bridgev2.LoginInputDataField{Type: bridgev2.LoginInputFieldTypePassword, ID: "password", Name: "Password"})
+			bridgev2.LoginInputDataField{Type: bridgev2.LoginInputFieldTypeUsername, ID: "username", Name: l10n.Unlocalized("Username"), Description: l10n.Unlocalized("@you:example.org, or the name alone")},
+			bridgev2.LoginInputDataField{Type: bridgev2.LoginInputFieldTypePassword, ID: "password", Name: l10n.Unlocalized("Password")})
 	} else {
 		step.StepID = stepToken
-		fields = append(fields, bridgev2.LoginInputDataField{Type: bridgev2.LoginInputFieldTypeToken, ID: "token", Name: "Access token",
-			Description: "A session you keep; signing out of the bridge does not end it"})
+		fields = append(fields, bridgev2.LoginInputDataField{Type: bridgev2.LoginInputFieldTypeToken, ID: "token", Name: l10n.Unlocalized("Access token"),
+			Description: l10n.Unlocalized("A session you keep; signing out of the bridge does not end it")})
 	}
 	step.UserInputParams = &bridgev2.LoginUserInputParams{Fields: fields}
 	return step, nil
@@ -92,10 +93,10 @@ func (ml *MatrixLogin) Cancel() {
 // askRecoveryKey is the step after signing in. Until it is answered no chat comes, so the history that comes then
 // can be read.
 func (ml *MatrixLogin) askRecoveryKey(instructions string) *bridgev2.LoginStep {
-	return &bridgev2.LoginStep{Type: bridgev2.LoginStepTypeUserInput, StepID: stepRecovery, Instructions: instructions,
+	return &bridgev2.LoginStep{Type: bridgev2.LoginStepTypeUserInput, StepID: stepRecovery, Instructions: l10n.Unlocalized(instructions),
 		UserInputParams: &bridgev2.LoginUserInputParams{Fields: []bridgev2.LoginInputDataField{{
-			Type: bridgev2.LoginInputFieldTypeToken, ID: "recovery_key", Name: "Recovery key", Optional: true,
-			Description: "The recovery key (or security phrase) of this Matrix account. It is used once and not kept",
+			Type: bridgev2.LoginInputFieldTypeToken, ID: "recovery_key", Name: l10n.Unlocalized("Recovery key"), Optional: true,
+			Description: l10n.Unlocalized("The recovery key (or security phrase) of this Matrix account. It is used once and not kept"),
 		}}}}
 }
 
@@ -121,7 +122,7 @@ func (ml *MatrixLogin) done(more string) *bridgev2.LoginStep {
 	return &bridgev2.LoginStep{
 		Type:           bridgev2.LoginStepTypeComplete,
 		StepID:         stepDone,
-		Instructions:   strings.TrimSpace("Signed in as " + string(ml.signedIn.Metadata.(*UserLoginMetadata).UserID) + ". " + more),
+		Instructions:   l10n.Unlocalized(strings.TrimSpace("Signed in as " + string(ml.signedIn.Metadata.(*UserLoginMetadata).UserID) + ". " + more)),
 		CompleteParams: &bridgev2.LoginCompleteParams{UserLoginID: ml.signedIn.ID, UserLogin: ml.signedIn},
 	}
 }
